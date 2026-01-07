@@ -1,0 +1,1173 @@
+import Link from "next/link";
+import { PageHeader } from "@/components/layout/page-header";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Calendar as CalendarIcon,
+  Clock,
+  MapPin,
+  BookOpen,
+  MessageSquare,
+  CreditCard,
+  GraduationCap,
+  Users,
+  FileText,
+  Settings,
+  BookMarked,
+  UserCheck,
+  School,
+} from "lucide-react";
+import { createServerClient } from "@/lib/supabase/server";
+import { redirect } from "next/navigation";
+import { getUserRoles, isAdmin, isTeacher, isStudent } from "@/lib/auth/roles";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export default async function Page() {
+  const supabase = await createServerClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const roles = await getUserRoles(user.id);
+  const hasAdminRole = await isAdmin(user.id);
+  const hasTeacherRole = await isTeacher(user.id);
+  const hasStudentRole = await isStudent(user.id);
+
+  // Fetch user profile
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name, program, year")
+    .eq("id", user.id)
+    .single();
+
+  // Get current academic year/semester
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const semester = month >= 8 || month <= 1 ? "Winter" : "Summer";
+  const academicYear = month >= 8 ? `${year}/${year + 1}` : `${year - 1}/${year}`;
+
+  // For users with multiple roles (e.g., teacher + admin), show combined dashboard
+  if (hasAdminRole && hasTeacherRole) {
+    return <CombinedTeacherAdminDashboard user={user} profile={profile} semester={semester} academicYear={academicYear} />;
+  } else if (hasStudentRole) {
+    return <StudentDashboard user={user} profile={profile} semester={semester} academicYear={academicYear} />;
+  } else if (hasTeacherRole) {
+    return <TeacherDashboard user={user} profile={profile} semester={semester} academicYear={academicYear} />;
+  } else if (hasAdminRole) {
+    return <AdminDashboard user={user} profile={profile} semester={semester} academicYear={academicYear} />;
+  }
+
+  // Fallback
+  return (
+    <section>
+      <PageHeader title="Home" />
+      <Alert>
+        <AlertTitle>Welcome</AlertTitle>
+        <AlertDescription>
+          Your dashboard is being set up. Please contact support if this message persists.
+        </AlertDescription>
+      </Alert>
+    </section>
+  );
+}
+
+async function StudentDashboard({
+  user,
+  profile,
+  semester,
+  academicYear,
+}: {
+  user: any;
+  profile: any;
+  semester: string;
+  academicYear: string;
+}) {
+  const supabase = await createServerClient();
+
+  // Fetch upcoming exam terms
+  const { data: examTerms } = await supabase
+    .from("exam_terms")
+    .select(`
+      id,
+      exam_date,
+      start_time,
+      end_time,
+      location,
+      max_capacity,
+      course_offering:course_offerings(
+        course:courses(code, name)
+      ),
+      registrations:exam_registrations(id)
+    `)
+    .gte("exam_date", new Date().toISOString().split("T")[0])
+    .order("exam_date", { ascending: true })
+    .limit(5);
+
+  // Fetch student enrollments
+  const { data: enrollments, error: enrollmentsError } = await supabase
+    .from("enrollments")
+    .select(`
+      id,
+      offering_id,
+      course_offering:course_offerings(
+        id,
+        course:courses(id, code, name, credits)
+      )
+    `)
+    .eq("student_id", user.id);
+
+  if (enrollmentsError) {
+    console.error("Error fetching enrollments:", enrollmentsError);
+  }
+
+  const activeEnrollments = enrollments || [];
+
+  // Fetch student thesis
+  const { data: thesis, error: thesisError } = await supabase
+    .from("theses")
+    .select(`
+      id,
+      title,
+      status,
+      supervisor_id
+    `)
+    .eq("student_id", user.id)
+    .maybeSingle();
+
+  // Log any errors for debugging
+  if (thesisError) {
+    console.error("Error fetching thesis:", thesisError);
+  }
+
+  // Fetch supervisor data if thesis exists
+  let supervisor = null;
+  if (thesis && thesis.supervisor_id) {
+    const { data: supervisorData } = await supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", thesis.supervisor_id)
+      .single();
+    supervisor = supervisorData;
+  }
+
+  console.log("Student Dashboard Data:", {
+    userId: user.id,
+    examTermsCount: examTerms?.length || 0,
+    enrollmentsCount: activeEnrollments.length,
+    hasThesis: !!thesis,
+  });
+
+  const quickActions = [
+    {
+      href: "/enrollment",
+      icon: BookOpen,
+      label: "Enroll Courses",
+      description: "Browse and enroll",
+      color: "bg-blue-500",
+    },
+    {
+      href: "/schedule",
+      icon: Clock,
+      label: "View Schedule",
+      description: "Check timetable",
+      color: "bg-green-500",
+    },
+    {
+      href: "/certificates",
+      icon: CreditCard,
+      label: "Certificates",
+      description: "Generate documents",
+      color: "bg-purple-500",
+    },
+    {
+      href: "/thesis",
+      icon: GraduationCap,
+      label: "Thesis",
+      description: "Manage thesis",
+      color: "bg-orange-500",
+    },
+  ];
+
+  return (
+    <section>
+      <PageHeader
+        title={`Welcome, ${profile?.full_name || "Student"}`}
+        breadcrumbs={[{ label: "Home" }]}
+        meta={
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">{semester} {academicYear.split("/")[0]}</Badge>
+            <span>•</span>
+            <span>Academic Year {academicYear}</span>
+          </div>
+        }
+      />
+
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Upcoming Exams */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex items-center gap-2 text-base font-medium">
+              <CalendarIcon className="h-5 w-5" />
+              Upcoming Exam Terms
+            </div>
+          </CardHeader>
+          <CardContent>
+            {examTerms && examTerms.length > 0 ? (
+              <div className="space-y-4">
+                {examTerms.map((term: any) => (
+                  <div
+                    key={term.id}
+                    className="flex flex-col gap-3 rounded-lg border p-3 transition-colors hover:bg-muted sm:flex-row sm:items-start"
+                  >
+                    <div className="flex-1">
+                      <div className="mb-1 flex items-start gap-2">
+                        <Badge variant="destructive">Exam</Badge>
+                        <span className="text-muted-foreground">
+                          {term.course_offering?.course?.code}
+                        </span>
+                      </div>
+                      <p className="mb-2">{term.course_offering?.course?.name}</p>
+                      <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <CalendarIcon className="h-4 w-4" />
+                          {new Date(term.exam_date).toLocaleDateString()}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="h-4 w-4" />
+                          {term.start_time}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <MapPin className="h-4 w-4" />
+                          {term.location}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/terms">View All Exam Terms</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No upcoming exam terms
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Quick Actions */}
+        <Card>
+          <CardHeader>
+            <div className="text-base font-medium">Quick Actions</div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3">
+              {quickActions.map((qa) => {
+                const Icon = qa.icon;
+                return (
+                  <Link
+                    key={qa.label}
+                    href={qa.href}
+                    className="rounded-lg border p-4 transition-colors hover:bg-muted"
+                  >
+                    <div className="mb-2 flex flex-col items-center gap-2">
+                      <div className={`${qa.color} rounded-full p-3`}>
+                        <Icon className="h-5 w-5 text-white" />
+                      </div>
+                      <div className="text-center">
+                        <p className="font-medium text-sm">{qa.label}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {qa.description}
+                        </p>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Current Enrollments */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Current Enrollments</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {activeEnrollments && activeEnrollments.length > 0 ? (
+              <div className="space-y-3">
+                {activeEnrollments.slice(0, 5).map((enrollment: any) => (
+                  <div
+                    key={enrollment.id}
+                    className="rounded-lg border p-3 hover:bg-muted transition-colors"
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <p className="font-medium">
+                          {enrollment.course_offering?.course?.name}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {enrollment.course_offering?.course?.code} • {enrollment.course_offering?.course?.credits} credits
+                        </p>
+                      </div>
+                      <Badge variant="outline">{enrollment.course_offering?.course?.credits} cr</Badge>
+                    </div>
+                  </div>
+                ))}
+                {activeEnrollments.length > 5 && (
+                  <Button asChild variant="outline" className="w-full">
+                    <Link href="/studies">View All Courses</Link>
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No active enrollments
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Thesis Status */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Thesis</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {thesis ? (
+              <div className="space-y-4">
+                <div className="rounded-lg border p-4 hover:bg-muted transition-colors">
+                  <div className="flex items-start justify-between mb-2">
+                    <h4 className="font-medium">{thesis.title}</h4>
+                    <Badge>
+                      {thesis.status.replace("_", " ")}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Supervisor: {supervisor?.full_name || "N/A"}
+                  </p>
+                </div>
+                <Button asChild className="w-full">
+                  <Link href={`/thesis/${thesis.id}`}>View Thesis</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                  No active thesis
+                </div>
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/thesis/topics">Browse Topics</Link>
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </section>
+  );
+}
+
+async function TeacherDashboard({
+  user,
+  profile,
+  semester,
+  academicYear,
+}: {
+  user: any;
+  profile: any;
+  semester: string;
+  academicYear: string;
+}) {
+  const supabase = await createServerClient();
+
+  // Fetch courses taught
+  const { data: courseOfferings } = await supabase
+    .from("course_offerings")
+    .select(`
+      id,
+      course:courses(id, code, name, credits)
+    `)
+    .eq("teacher_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(5);
+
+  // Fetch supervised theses
+  const { data: theses, error: thesesError } = await supabase
+    .from("theses")
+    .select(`
+      id,
+      title,
+      status,
+      student:profiles(id, full_name)
+    `)
+    .eq("supervisor_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(5);
+
+  if (thesesError) {
+    console.error("Error fetching theses:", thesesError);
+  }
+
+  // Fetch pending thesis requests
+  const { data: requests, error: requestsError } = await supabase
+    .from("thesis_assignment_requests")
+    .select(`
+      id,
+      created_at,
+      student_id,
+      topic_id
+    `)
+    .eq("status", "pending")
+    .order("created_at", { ascending: false });
+
+  if (requestsError) {
+    console.error("Error fetching requests:", requestsError);
+  }
+
+  // Fetch related data for requests
+  let enrichedRequests: any[] = [];
+  if (requests && requests.length > 0) {
+    for (const request of requests) {
+      const { data: topic } = await supabase
+        .from("thesis_topics")
+        .select("id, title")
+        .eq("id", request.topic_id)
+        .single();
+
+      const { data: student } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", request.student_id)
+        .single();
+
+      enrichedRequests.push({
+        ...request,
+        topic,
+        student,
+      });
+    }
+  }
+
+  console.log("Teacher Dashboard Data:", {
+    userId: user.id,
+    courseOfferingsCount: courseOfferings?.length || 0,
+    thesesCount: theses?.length || 0,
+    requestsCount: enrichedRequests.length,
+  });
+
+  const teacherActions = [
+    {
+      href: "/teaching",
+      icon: BookMarked,
+      label: "My Courses",
+      description: "Manage courses",
+      color: "bg-blue-500",
+    },
+    {
+      href: "/teaching/thesis",
+      icon: GraduationCap,
+      label: "Thesis Supervision",
+      description: "Supervise students",
+      color: "bg-purple-500",
+    },
+    {
+      href: "/teaching/grading",
+      icon: FileText,
+      label: "Grading",
+      description: "Grade submissions",
+      color: "bg-green-500",
+    },
+    {
+      href: "/schedule",
+      icon: Clock,
+      label: "Schedule",
+      description: "View timetable",
+      color: "bg-orange-500",
+    },
+  ];
+
+  return (
+    <section>
+      <PageHeader
+        title={`Welcome, ${profile?.full_name || "Teacher"}`}
+        breadcrumbs={[{ label: "Home" }]}
+        meta={
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">Teacher Dashboard</Badge>
+            <span>•</span>
+            <span>{semester} {academicYear}</span>
+          </div>
+        }
+      />
+
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Pending Thesis Requests */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex items-center gap-2 text-base font-medium">
+              <UserCheck className="h-5 w-5" />
+              Pending Thesis Requests
+            </div>
+          </CardHeader>
+          <CardContent>
+            {enrichedRequests && enrichedRequests.length > 0 ? (
+              <div className="space-y-4">
+                {enrichedRequests.slice(0, 3).map((request: any) => (
+                  <div
+                    key={request.id}
+                    className="flex flex-col gap-3 rounded-lg border p-3 transition-colors hover:bg-muted"
+                  >
+                    <div className="flex-1">
+                      <div className="mb-1 flex items-start gap-2">
+                        <Badge variant="secondary">Pending</Badge>
+                      </div>
+                      <p className="mb-2 font-medium">{request.topic?.title}</p>
+                      <p className="text-sm text-muted-foreground">
+                        Student: {request.student?.full_name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(request.created_at).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/teaching/thesis/requests">Review All Requests</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No pending requests
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Quick Actions */}
+        <Card>
+          <CardHeader>
+            <div className="text-base font-medium">Quick Actions</div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3">
+              {teacherActions.map((qa) => {
+                const Icon = qa.icon;
+                return (
+                  <Link
+                    key={qa.label}
+                    href={qa.href}
+                    className="rounded-lg border p-4 transition-colors hover:bg-muted"
+                  >
+                    <div className="mb-2 flex flex-col items-center gap-2">
+                      <div className={`${qa.color} rounded-full p-3`}>
+                        <Icon className="h-5 w-5 text-white" />
+                      </div>
+                      <div className="text-center">
+                        <p className="font-medium text-sm">{qa.label}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {qa.description}
+                        </p>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Teaching Courses */}
+        <Card>
+          <CardHeader>
+            <CardTitle>My Courses</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {courseOfferings && courseOfferings.length > 0 ? (
+              <div className="space-y-3">
+                {courseOfferings.map((offering: any) => (
+                  <div
+                    key={offering.id}
+                    className="rounded-lg border p-3 hover:bg-muted transition-colors"
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <p className="font-medium">
+                          {offering.course?.name}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {offering.course?.code}
+                        </p>
+                      </div>
+                      <Badge variant="outline">{offering.course?.credits} cr</Badge>
+                    </div>
+                  </div>
+                ))}
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/teaching">View All Courses</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No courses assigned
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Supervised Theses */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Supervised Theses</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {theses && theses.length > 0 ? (
+              <div className="space-y-3">
+                {theses.map((thesis: any) => (
+                  <div
+                    key={thesis.id}
+                    className="rounded-lg border p-3 hover:bg-muted transition-colors"
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <p className="font-medium">{thesis.title}</p>
+                      <Badge variant="outline">
+                        {thesis.status.replace("_", " ")}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Student: {thesis.student?.full_name}
+                    </p>
+                  </div>
+                ))}
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/teaching/thesis/supervise">View All Theses</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No supervised theses
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </section>
+  );
+}
+
+async function AdminDashboard({
+  user,
+  profile,
+  semester,
+  academicYear,
+}: {
+  user: any;
+  profile: any;
+  semester: string;
+  academicYear: string;
+}) {
+  const supabase = await createServerClient();
+
+  // Fetch user statistics
+  const { data: studentRoles } = await supabase
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "student");
+  const studentCount = studentRoles?.length || 0;
+
+  const { data: teacherRoles } = await supabase
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "teacher");
+  const teacherCount = teacherRoles?.length || 0;
+
+  const { count: courseCount } = await supabase
+    .from("courses")
+    .select("*", { count: "exact", head: true });
+
+  const { count: thesisCount } = await supabase
+    .from("theses")
+    .select("*", { count: "exact", head: true });
+
+  const adminActions = [
+    {
+      href: "/admin/users",
+      icon: Users,
+      label: "User Management",
+      description: "Manage users",
+      color: "bg-blue-500",
+    },
+    {
+      href: "/admin/courses",
+      icon: BookOpen,
+      label: "Course Management",
+      description: "Manage courses",
+      color: "bg-purple-500",
+    },
+    {
+      href: "/admin/thesis",
+      icon: GraduationCap,
+      label: "Thesis Topics",
+      description: "Manage topics",
+      color: "bg-green-500",
+    },
+    {
+      href: "/admin",
+      icon: Settings,
+      label: "Settings",
+      description: "System settings",
+      color: "bg-orange-500",
+    },
+  ];
+
+  const stats = [
+    { label: "Students", value: studentCount || 0, icon: Users, color: "text-blue-500" },
+    { label: "Teachers", value: teacherCount || 0, icon: School, color: "text-purple-500" },
+    { label: "Courses", value: courseCount || 0, icon: BookOpen, color: "text-green-500" },
+    { label: "Theses", value: thesisCount || 0, icon: GraduationCap, color: "text-orange-500" },
+  ];
+
+  return (
+    <section>
+      <PageHeader
+        title={`Welcome, ${profile?.full_name || "Admin"}`}
+        breadcrumbs={[{ label: "Home" }]}
+        meta={
+          <div className="flex items-center gap-2">
+            <Badge variant="destructive">Admin Dashboard</Badge>
+            <span>•</span>
+            <span>{semester} {academicYear}</span>
+          </div>
+        }
+      />
+
+      {/* Statistics Overview */}
+      <div className="mb-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.map((stat) => {
+          const Icon = stat.icon;
+          return (
+            <Card key={stat.label}>
+              <CardContent className="pt-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-muted-foreground">{stat.label}</p>
+                    <p className="text-3xl font-bold">{stat.value}</p>
+                  </div>
+                  <Icon className={`h-8 w-8 ${stat.color}`} />
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Quick Actions */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>Admin Actions</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-4">
+              {adminActions.map((action) => {
+                const Icon = action.icon;
+                return (
+                  <Link
+                    key={action.label}
+                    href={action.href}
+                    className="rounded-lg border p-4 transition-colors hover:bg-muted"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className={`${action.color} rounded-full p-3`}>
+                        <Icon className="h-5 w-5 text-white" />
+                      </div>
+                      <div>
+                        <p className="font-medium">{action.label}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {action.description}
+                        </p>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* System Info */}
+        <Card>
+          <CardHeader>
+            <CardTitle>System Status</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">Status</span>
+                <Badge variant="outline" className="bg-green-50 text-green-700">
+                  Operational
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">Academic Year</span>
+                <span className="text-sm font-medium">{academicYear}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">Current Semester</span>
+                <span className="text-sm font-medium">{semester}</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </section>
+  );
+}
+
+async function CombinedTeacherAdminDashboard({
+  user,
+  profile,
+  semester,
+  academicYear,
+}: {
+  user: any;
+  profile: any;
+  semester: string;
+  academicYear: string;
+}) {
+  const supabase = await createServerClient();
+
+  // Fetch teacher data
+  const { data: courseOfferings } = await supabase
+    .from("course_offerings")
+    .select(`
+      id,
+      course:courses(id, code, name, credits)
+    `)
+    .eq("teacher_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(5);
+
+  const { data: thesesData } = await supabase
+    .from("theses")
+    .select(`
+      id,
+      title,
+      status,
+      student_id
+    `)
+    .eq("supervisor_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(5);
+
+  // Fetch student data for each thesis
+  const theses = [];
+  if (thesesData) {
+    for (const thesis of thesesData) {
+      const { data: student } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .eq("id", thesis.student_id)
+        .single();
+      theses.push({ ...thesis, student });
+    }
+  }
+
+  const { data: requests } = await supabase
+    .from("thesis_assignment_requests")
+    .select(`
+      id,
+      created_at,
+      student_id,
+      topic_id
+    `)
+    .eq("status", "pending")
+    .order("created_at", { ascending: false });
+
+  let enrichedRequests: any[] = [];
+  if (requests && requests.length > 0) {
+    for (const request of requests) {
+      const { data: topic } = await supabase
+        .from("thesis_topics")
+        .select("id, title")
+        .eq("id", request.topic_id)
+        .single();
+
+      const { data: student } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", request.student_id)
+        .single();
+
+      enrichedRequests.push({
+        ...request,
+        topic,
+        student,
+      });
+    }
+  }
+
+  // Fetch admin statistics
+  const { data: studentRoles } = await supabase
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "student");
+  const studentCount = studentRoles?.length || 0;
+
+  const { data: teacherRoles } = await supabase
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "teacher");
+  const teacherCount = teacherRoles?.length || 0;
+
+  const { count: courseCount } = await supabase
+    .from("courses")
+    .select("*", { count: "exact", head: true });
+
+  const { count: thesisCount } = await supabase
+    .from("theses")
+    .select("*", { count: "exact", head: true });
+
+  const stats = [
+    { label: "Students", value: studentCount || 0, icon: Users, color: "text-blue-500" },
+    { label: "Teachers", value: teacherCount || 0, icon: School, color: "text-purple-500" },
+    { label: "Courses", value: courseCount || 0, icon: BookOpen, color: "text-green-500" },
+    { label: "Theses", value: thesisCount || 0, icon: GraduationCap, color: "text-orange-500" },
+  ];
+
+  const quickActions = [
+    {
+      href: "/teaching",
+      icon: BookMarked,
+      label: "My Courses",
+      description: "Manage courses",
+      color: "bg-blue-500",
+    },
+    {
+      href: "/teaching/thesis",
+      icon: GraduationCap,
+      label: "Thesis Supervision",
+      description: "Supervise students",
+      color: "bg-purple-500",
+    },
+    {
+      href: "/admin/users",
+      icon: Users,
+      label: "User Management",
+      description: "Manage users",
+      color: "bg-green-500",
+    },
+    {
+      href: "/admin",
+      icon: Settings,
+      label: "Admin Panel",
+      description: "System settings",
+      color: "bg-orange-500",
+    },
+  ];
+
+  return (
+    <section>
+      <PageHeader
+        title={`Welcome, ${profile?.full_name || "Teacher & Admin"}`}
+        breadcrumbs={[{ label: "Home" }]}
+        meta={
+          <div className="flex items-center gap-2">
+            <Badge variant="destructive">Admin</Badge>
+            <Badge variant="outline">Teacher</Badge>
+            <span>•</span>
+            <span>{semester} {academicYear}</span>
+          </div>
+        }
+      />
+
+      {/* Statistics Overview */}
+      <div className="mb-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.map((stat) => {
+          const Icon = stat.icon;
+          return (
+            <Card key={stat.label}>
+              <CardContent className="pt-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-muted-foreground">{stat.label}</p>
+                    <p className="text-3xl font-bold">{stat.value}</p>
+                  </div>
+                  <Icon className={`h-8 w-8 ${stat.color}`} />
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Pending Thesis Requests */}
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <div className="flex items-center gap-2 text-base font-medium">
+              <UserCheck className="h-5 w-5" />
+              Pending Thesis Requests
+            </div>
+          </CardHeader>
+          <CardContent>
+            {enrichedRequests && enrichedRequests.length > 0 ? (
+              <div className="space-y-4">
+                {enrichedRequests.slice(0, 3).map((request: any) => (
+                  <div
+                    key={request.id}
+                    className="flex flex-col gap-3 rounded-lg border p-3 transition-colors hover:bg-muted"
+                  >
+                    <div className="flex-1">
+                      <div className="mb-1 flex items-start gap-2">
+                        <Badge variant="secondary">Pending</Badge>
+                      </div>
+                      <p className="mb-2 font-medium">{request.topic?.title}</p>
+                      <p className="text-sm text-muted-foreground">
+                        Student: {request.student?.full_name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(request.created_at).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/teaching/thesis/requests">Review All Requests</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No pending requests
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Quick Actions */}
+        <Card>
+          <CardHeader>
+            <div className="text-base font-medium">Quick Actions</div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-3">
+              {quickActions.map((qa) => {
+                const Icon = qa.icon;
+                return (
+                  <Link
+                    key={qa.label}
+                    href={qa.href}
+                    className="rounded-lg border p-4 transition-colors hover:bg-muted"
+                  >
+                    <div className="mb-2 flex flex-col items-center gap-2">
+                      <div className={`${qa.color} rounded-full p-3`}>
+                        <Icon className="h-5 w-5 text-white" />
+                      </div>
+                      <div className="text-center">
+                        <p className="font-medium text-sm">{qa.label}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {qa.description}
+                        </p>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Teaching Courses */}
+        <Card>
+          <CardHeader>
+            <CardTitle>My Courses</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {courseOfferings && courseOfferings.length > 0 ? (
+              <div className="space-y-3">
+                {courseOfferings.map((offering: any) => (
+                  <div
+                    key={offering.id}
+                    className="rounded-lg border p-3 hover:bg-muted transition-colors"
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <p className="font-medium">
+                          {offering.course?.name}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {offering.course?.code}
+                        </p>
+                      </div>
+                      <Badge variant="outline">{offering.course?.credits} cr</Badge>
+                    </div>
+                  </div>
+                ))}
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/teaching">View All Courses</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No courses assigned
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Supervised Theses */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Supervised Theses</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {theses && theses.length > 0 ? (
+              <div className="space-y-3">
+                {theses.map((thesis: any) => (
+                  <div
+                    key={thesis.id}
+                    className="rounded-lg border p-3 hover:bg-muted transition-colors"
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <p className="font-medium">{thesis.title}</p>
+                      <Badge variant="outline">
+                        {thesis.status.replace("_", " ")}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Student: {thesis.student?.full_name}
+                    </p>
+                  </div>
+                ))}
+                <Button asChild variant="outline" className="w-full">
+                  <Link href="/teaching/thesis/supervise">View All Theses</Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                No supervised theses
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </section>
+  );
+}

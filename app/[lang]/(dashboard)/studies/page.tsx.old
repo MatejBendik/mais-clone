@@ -1,0 +1,394 @@
+// app/studies/page.tsx
+"use client";
+
+import { useRouter } from "next/navigation";
+import { PageHeader } from "@/components/layout/page-header";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Progress } from "@/components/ui/progress";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { GraduationCap, Award, Book, FileText } from "lucide-react";
+import { DataList } from "@/components/data/data-list";
+
+export default function Page() {
+  const router = useRouter();
+
+  const studyInfo = {
+    program: "Computer Science",
+    degree: "Bachelor",
+    year: "3rd Year",
+    gpa: 3.65,
+    totalCredits: 145,
+    requiredCredits: 180,
+  };
+
+  const subjects = [
+    {
+      id: "1",
+      code: "ALG301",
+      name: "Advanced Algorithms",
+      credits: 6,
+      type: "Mandatory",
+      completionForm: "Exam",
+      grade: "A",
+      semester: "Fall 2023",
+      progress: 100,
+    },
+    {
+      id: "2",
+      code: "DBS202",
+      name: "Database Systems",
+      credits: 5,
+      type: "Mandatory",
+      completionForm: "Exam",
+      grade: "B",
+      semester: "Fall 2023",
+      progress: 100,
+    },
+    {
+      id: "3",
+      code: "SWE401",
+      name: "Software Engineering",
+      credits: 6,
+      type: "Mandatory",
+      completionForm: "Project + Exam",
+      grade: "-",
+      semester: "Spring 2024",
+      progress: 65,
+    },
+    {
+      id: "4",
+      code: "ML501",
+      name: "Machine Learning Fundamentals",
+      credits: 5,
+      type: "Elective",
+      completionForm: "Exam",
+      grade: "-",
+      semester: "Spring 2024",
+      progress: 45,
+    },
+  ];
+
+  const selectedSubject = subjects[2];
+
+  const getGradeBadgeVariant = (grade: string) => {
+    if (grade === "A") return "default";
+    if (grade === "B" || grade === "C") return "secondary";
+    if (grade === "-") return "outline";
+    return "destructive";
+  };
+
+  const creditProgress =
+    (studyInfo.totalCredits / studyInfo.requiredCredits) * 100;
+
+  return (
+    <div>
+      <PageHeader
+        title="Studies"
+        breadcrumbs={[{ label: "Home", href: "#" }, { label: "Studies" }]}
+        meta={
+          <div className="flex items-center gap-2">
+            <span>{studyInfo.program}</span>
+            <span>•</span>
+            <span>{studyInfo.degree}</span>
+            <span>•</span>
+            <Badge variant="outline">{studyInfo.year}</Badge>
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <GraduationCap className="h-5 w-5" />
+              Grade Point Average
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="mb-1">{studyInfo.gpa.toFixed(2)}</p>
+            <p className="text-muted-foreground">Out of 4.00</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Award className="h-5 w-5" />
+              Total Credits
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="mb-1">
+              {studyInfo.totalCredits} / {studyInfo.requiredCredits}
+            </p>
+            <Progress value={creditProgress} className="mt-2" />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Book className="h-5 w-5" />
+              Enrolled Subjects
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="mb-1">{subjects.length}</p>
+            <p className="text-muted-foreground">Current semester</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Tabs defaultValue="subjects" className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="subjects">My Subjects</TabsTrigger>
+          <TabsTrigger value="details">Subject Details</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="subjects" className="space-y-6">
+          <Card className="hidden md:block">
+            <CardHeader>
+              <CardTitle>Current & Completed Subjects</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Code</TableHead>
+                    <TableHead>Subject Name</TableHead>
+                    <TableHead>Credits</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Completion</TableHead>
+                    <TableHead>Grade</TableHead>
+                    <TableHead>Progress</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {subjects.map((subject) => (
+                    <TableRow key={subject.id}>
+                      <TableCell className="font-mono">
+                        {subject.code}
+                      </TableCell>
+                      <TableCell>{subject.name}</TableCell>
+                      <TableCell>{subject.credits}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{subject.type}</Badge>
+                      </TableCell>
+                      <TableCell>{subject.completionForm}</TableCell>
+                      <TableCell>
+                        <Badge variant={getGradeBadgeVariant(subject.grade)}>
+                          {subject.grade}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <Progress value={subject.progress} className="w-16" />
+                          <span className="text-muted-foreground">
+                            {subject.progress}%
+                          </span>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <div className="md:hidden">
+            <h2 className="mb-4">Current & Completed Subjects</h2>
+            <DataList
+              items={subjects.map((subject) => ({
+                id: subject.id,
+                content: (
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-mono text-muted-foreground">
+                          {subject.code}
+                        </p>
+                        <p>{subject.name}</p>
+                      </div>
+                      <Badge variant={getGradeBadgeVariant(subject.grade)}>
+                        {subject.grade}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-muted-foreground">
+                      <span>{subject.credits} credits</span>
+                      <span>•</span>
+                      <Badge variant="outline">{subject.type}</Badge>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground mb-2">
+                        {subject.completionForm}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Progress value={subject.progress} className="flex-1" />
+                        <span className="text-muted-foreground">
+                          {subject.progress}%
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ),
+              }))}
+            />
+          </div>
+
+          <div className="flex gap-3">
+            <Button onClick={() => router.push("/certificates")}>
+              <FileText className="h-4 w-4 mr-2" />
+              View Certificates
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => router.push("/enrollment")}
+            >
+              Enroll in New Courses
+            </Button>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="details" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <div className="flex items-start justify-between">
+                <div>
+                  <CardTitle>
+                    {selectedSubject.code} - {selectedSubject.name}
+                  </CardTitle>
+                  <p className="text-muted-foreground mt-2">
+                    {selectedSubject.semester} • {selectedSubject.credits}{" "}
+                    credits
+                  </p>
+                </div>
+                <Badge variant={getGradeBadgeVariant(selectedSubject.grade)}>
+                  Grade: {selectedSubject.grade}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <p>Overall Progress</p>
+                  <span className="text-muted-foreground">
+                    {selectedSubject.progress}%
+                  </span>
+                </div>
+                <Progress value={selectedSubject.progress} />
+              </div>
+
+              <div>
+                <h3 className="mb-3">Course Syllabus</h3>
+                <div className="space-y-2 text-muted-foreground">
+                  <p>
+                    This course covers advanced software engineering principles
+                    including design patterns, architecture, testing, and
+                    deployment strategies.
+                  </p>
+                  <ul className="list-disc list-inside space-y-1 mt-2">
+                    <li>Software Design Patterns</li>
+                    <li>Architectural Patterns and Styles</li>
+                    <li>Testing Strategies and Methodologies</li>
+                    <li>Continuous Integration and Deployment</li>
+                    <li>Team Development Practices</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="mb-3">Assessment Components</h3>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between p-3 rounded-lg border">
+                    <div>
+                      <p>Midterm Exam</p>
+                      <p className="text-muted-foreground">Weight: 30%</p>
+                    </div>
+                    <Badge variant="default">Completed</Badge>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-lg border">
+                    <div>
+                      <p>Team Project</p>
+                      <p className="text-muted-foreground">Weight: 40%</p>
+                    </div>
+                    <Badge variant="secondary">In Progress</Badge>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-lg border">
+                    <div>
+                      <p>Final Exam</p>
+                      <p className="text-muted-foreground">Weight: 30%</p>
+                    </div>
+                    <Badge variant="outline">Upcoming</Badge>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="mb-3">Teaching Staff</h3>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-3 p-3 rounded-lg border">
+                    <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+                      EK
+                    </div>
+                    <div>
+                      <p>Dr. Eva Kovar</p>
+                      <p className="text-muted-foreground">Lecturer</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 p-3 rounded-lg border">
+                    <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center">
+                      JS
+                    </div>
+                    <div>
+                      <p>Jan Svoboda</p>
+                      <p className="text-muted-foreground">
+                        Teaching Assistant
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="mb-3">Study Materials</h3>
+                <div className="space-y-2">
+                  <button className="flex items-center gap-2 p-3 rounded-lg border w-full hover:bg-accent transition-colors">
+                    <FileText className="h-5 w-5" />
+                    <div className="text-left">
+                      <p>Lecture Slides - Week 1-5</p>
+                      <p className="text-muted-foreground">PDF • 2.4 MB</p>
+                    </div>
+                  </button>
+                  <button className="flex items-center gap-2 p-3 rounded-lg border w-full hover:bg-accent transition-colors">
+                    <FileText className="h-5 w-5" />
+                    <div className="text-left">
+                      <p>Project Guidelines</p>
+                      <p className="text-muted-foreground">PDF • 458 KB</p>
+                    </div>
+                  </button>
+                  <button className="flex items-center gap-2 p-3 rounded-lg border w-full hover:bg-accent transition-colors">
+                    <FileText className="h-5 w-5" />
+                    <div className="text-left">
+                      <p>Recommended Reading List</p>
+                      <p className="text-muted-foreground">PDF • 124 KB</p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
